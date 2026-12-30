@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IPL 2027 Friends Wheel Draft</title>
+  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: #0f172a; color: #f8fafc; min-height: 100vh; display: flex; flex-direction: column; }
+    .hidden { display: none !important; }
+
+    header {
+      position: sticky; top: 0; z-index: 20;
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 10px; padding: 12px 16px; background: #1e293b; border-bottom: 1px solid #334155;
+    }
+    h1 { margin: 0; font-size: 18px; }
+    .meta { color: #94a3b8; font-size: 12px; }
+    .controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
+    button {
+      padding: 8px 12px; border-radius: 8px; border: 1px solid #475569;
+      background: #0f172a; color: #f8fafc; cursor: pointer; font-weight: 600; font-size: 13px;
+      touch-action: manipulation;
+    }
+    button.active-nav { background: #2563eb; border-color: #60a5fa; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.primary { background: #2563eb; border-color: #3b82f6; }
+    button.success { background: #059669; border-color: #10b981; }
+    button.warn { background: #b45309; border-color: #f59e0b; }
+    button.danger { background: #991b1b; border-color: #dc2626; }
+    button.audio-on { background: #1d4ed8; border-color: #60a5fa; }
+
+    .toast {
+      margin: 10px 16px 0; padding: 10px 14px; border-radius: 10px;
+      background: #7f1d1d; border: 1px solid #f87171; font-weight: 600; font-size: 13px;
+    }
+
+    .stage-wrap { flex: 1; display: flex; align-items: center; justify-content: center; padding: 18px; }
+    .screen { width: 100%; max-width: 1120px; display: none; }
+    .screen.active { display: block; }
+
+    /* Screen 1: Pure Wheel Stage */
+    .wheel-stage {
+      background: #1e293b; border: 1px solid #334155; border-radius: 18px;
+      padding: 28px 20px; text-align: center; max-width: 680px; margin: 0 auto;
+    }
+    .selecting-banner {
+      margin: 12px auto 0; padding: 10px 16px; border-radius: 12px; max-width: 520px;
+      background: rgba(56, 189, 248, 0.14); border: 1px solid #38bdf8;
+      color: #e0f2fe; font-weight: 700; font-size: 15px;
+    }
+    .wheel-wrap {
+      position: relative; width: min(360px, 82vw); height: min(360px, 82vw);
+      margin: 18px auto; display: flex; align-items: center; justify-content: center;
+    }
+    .wheel-pointer {
+      position: absolute; top: -8px; left: 50%; transform: translateX(-50%);
+      width: 0; height: 0; border-left: 14px solid transparent; border-right: 14px solid transparent;
+      border-top: 26px solid #facc15; z-index: 4; filter: drop-shadow(0 4px 8px rgba(0,0,0,0.5));
+    }
+    #wheel-svg {
+      width: 100%; height: 100%; border-radius: 50%; border: 6px solid #334155;
+      background: #0f172a; transform-origin: center center; will-change: transform;
+    }
+    .wheel-hub {
+      position: absolute; width: 48px; height: 48px; border-radius: 50%;
+      background: radial-gradient(circle at 35% 35%, #60a5fa, #1e3a8a);
+      border: 3px solid #f8fafc; z-index: 3; pointer-events: none;
+    }
+    .pills { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 14px; }
+    .pill { font-size: 12px; padding: 4px 9px; border-radius: 999px; background: #0f172a; border: 1px solid #334155; }
+    .pill.picked { opacity: 0.45; text-decoration: line-through; }
+
+    /* Screen 2: Player Select Grid */
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 16px; padding: 16px; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; align-items: center; }
+    input[type="text"] {
+      flex: 1; min-width: 180px; padding: 10px 12px; border-radius: 8px;
+      border: 1px solid #475569; background: #0f172a; color: #f8fafc; font-size: 14px;
+    }
+    .tabs { display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 6px; margin-bottom: 12px; padding-bottom: 4px; }
+    .tab { padding: 6px 12px; font-size: 12px; border-radius: 999px; flex-shrink: 0; }
+    .tab.active { background: #2563eb; border-color: #60a5fa; }
+
+    .players { display: grid; grid-template-columns: repeat(auto-fill, minmax(185px, 1fr)); gap: 12px; max-height: 68vh; overflow-y: auto; }
+    .p-card {
+      background: #0f172a; border: 1px solid #334155; border-radius: 12px; padding: 11px;
+      display: flex; flex-direction: column; justify-content: space-between; gap: 10px;
+    }
+    .p-card.drafted { opacity: 0.45; border-style: dashed; }
+    .p-top { display: flex; gap: 9px; align-items: center; }
+    .p-avatar {
+      width: 48px; height: 48px; border-radius: 50%; object-fit: cover;
+      background: #1e293b; border: 1px solid #475569; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 12px; font-weight: 700; color: #cbd5e1;
+    }
+    .p-name { font-weight: 700; font-size: 14px; }
+    .p-sub { font-size: 12px; color: #94a3b8; }
+
+    /* Screen 3: 10 Friend Squads + History */
+    .squads-grid { display: grid; grid-template-columns: 1.4fr 1fr; gap: 16px; }
+    @media (max-width: 860px) { .squads-grid { grid-template-columns: 1fr; } }
+    .rosters { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; max-height: 68vh; overflow-y: auto; }
+    .roster-item { background: #0f172a; border-radius: 10px; padding: 10px; border: 1px solid #334155; }
+    .roster-item.active { border-color: #38bdf8; }
+    .roster-head { display: flex; justify-content: space-between; font-weight: 700; font-size: 13px; margin-bottom: 6px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+    .chip { font-size: 11px; padding: 3px 7px; border-radius: 999px; background: #334155; }
+    .history { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; font-size: 12px; max-height: 68vh; overflow-y: auto; }
+    .history li { background: #0f172a; padding: 8px 10px; border-radius: 8px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1 id="title">IPL 2027 Friends Wheel Draft</h1>
+      <div class="meta" id="meta">Round 1 / 3 • Phase: IDLE • Wheel Left: 0/0</div>
+    </div>
+
+    <div class="controls">
+      <button type="button" id="nav-wheel" class="active-nav">1. Wheel</button>
+      <button type="button" id="nav-players">2. Select Player</button>
+      <button type="button" id="nav-squads">3. 10 Squads</button>
+      <button id="btn-audio" type="button">Sound: OFF</button>
+
+      <div id="host-controls" class="controls hidden">
+        <button id="btn-spin" class="primary" type="button">Spin Wheel</button>
+        <button id="btn-next-round" class="success" type="button">Next Round</button>
+        <button id="btn-undo" class="warn" type="button">Undo</button>
+        <button id="btn-reset" class="danger" type="button">Reset Excel</button>
+      </div>
+    </div>
+  </header>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <div class="stage-wrap">
+    <!-- Screen 1: Only Wheel + Status -->
+    <section id="screen-wheel" class="screen active">
+      <div class="wheel-stage">
+        <div id="turn" style="font-size:20px; font-weight:700; color:#38bdf8;">Ready to Spin</div>
+        <div id="selecting-banner" class="selecting-banner hidden"></div>
+
+        <div class="wheel-wrap">
+          <div class="wheel-pointer"></div>
+          <svg id="wheel-svg" viewBox="0 0 300 300" aria-label="Friends Wheel"></svg>
+          <div class="wheel-hub"></div>
+        </div>
+
+        <div class="meta">Round Slices Status:</div>
+        <div id="round-pills" class="pills"></div>
+      </div>
+    </section>
+
+    <!-- Screen 2: Player Select Grid (unlocked only for active winner or Host) -->
+    <section id="screen-players" class="screen">
+      <div class="card">
+        <div class="toolbar">
+          <input id="search" type="text" placeholder="Search player name or role..." />
+          <span id="pick-hint" class="meta">Locked</span>
+        </div>
+        <div id="team-tabs" class="tabs"></div>
+        <div id="players" class="players"></div>
+      </div>
+    </section>
+
+    <!-- Screen 3: 10 Friend Squads + History -->
+    <section id="screen-squads" class="screen">
+      <div class="squads-grid">
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px; flex-wrap:wrap;">
+            <h2 style="margin:0; font-size:16px;">10 Friend Squads</h2>
+            <a href="/api/export-squads-pdf" target="_blank" style="text-decoration:none;">
+              <button type="button" class="success">Download PDF Grid</button>
+            </a>
+          </div>
+          <div id="rosters" class="rosters"></div>
+        </div>
+        <div class="card">
+          <h2 style="margin:0 0 12px; font-size:16px;">Draft History</h2>
+          <ul id="history" class="history"></ul>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const isHost = params.get("role") === "host";
+    const myFriendId = params.get("friend") || "";
+    if (isHost) document.getElementById("host-controls").classList.remove("hidden");
+
+    const SLICE_COLORS = [
+      "#2563eb", "#0d9488", "#d97706", "#7c3aed", "#db2777",
+      "#059669", "#ea580c", "#4f46e5", "#0284c7", "#be123c"
+    ];
+
+    const wheelSvg = document.getElementById("wheel-svg");
+    const toast = document.getElementById("toast");
+    const btnAudio = document.getElementById("btn-audio");
+    const btnSpin = document.getElementById("btn-spin");
+    const btnNextRound = document.getElementById("btn-next-round");
+    const btnUndo = document.getElementById("btn-undo");
+    const btnReset = document.getElementById("btn-reset");
+
+    const navWheel = document.getElementById("nav-wheel");
+    const navPlayers = document.getElementById("nav-players");
+    const navSquads = document.getElementById("nav-squads");
+
+    let latestState = null;
+    let activeScreen = "wheel";
+    let lastAutoPhaseKey = "";
+    let selectedTeam = "ALL";
+    let searchQuery = "";
+    let currentWheelDeg = 0;
+    let lastSpunId = null;
+    let isSpinning = false;
+    let audioCtx = null;
+    let soundEnabled = false;
+
+    function canSelectNow(state) {
+      if (!state || state.phase !== "PICKING" || !state.active_picker_friend_id) return false;
+      return isHost || (myFriendId && myFriendId === state.active_picker_friend_id);
+    }
+
+    function setScreen(screenName, allowLocked = false) {
+      if (screenName === "players" && !allowLocked && !canSelectNow(latestState)) {
+        showToast("Screen 2 sirf selected winner friend ke liye open hota hai.");
+        screenName = "wheel";
+      }
+      activeScreen = screenName;
+      document.getElementById("screen-wheel").classList.toggle("active", screenName === "wheel");
+      document.getElementById("screen-players").classList.toggle("active", screenName === "players");
+      document.getElementById("screen-squads").classList.toggle("active", screenName === "squads");
+
+      navWheel.classList.toggle("active-nav", screenName === "wheel");
+      navPlayers.classList.toggle("active-nav", screenName === "players");
+      navSquads.classList.toggle("active-nav", screenName === "squads");
+    }
+
+    navWheel.addEventListener("click", () => setScreen("wheel", true));
+    navPlayers.addEventListener("click", () => setScreen("players", false));
+    navSquads.addEventListener("click", () => setScreen("squads", true));
+
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function initials(name) {
+      const parts = String(name || "IPL").trim().split(/\s+/);
+      return parts.slice(0, 2).map(w => w[0] || "").join("").toUpperCase() || "IPL";
+    }
+
+    function showToast(msg) {
+      toast.textContent = msg;
+      toast.classList.remove("hidden");
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => toast.classList.add("hidden"), 3500);
+    }
+
+    function ensureAudio() {
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) audioCtx = new AC();
+      }
+      if (audioCtx && audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+    }
+
+    function playTone(freq, ms, type = "triangle", gainPeak = 0.07, delay = 0) {
+      if (!soundEnabled || !audioCtx) return;
+      const t = audioCtx.currentTime + delay / 1000;
+      const osc = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(gainPeak, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + ms / 1000);
+      osc.connect(g);
+      g.connect(audioCtx.destination);
+      osc.start(t);
+      osc.stop(t + ms / 1000 + 0.02);
+    }
+
+    btnAudio.addEventListener("click", () => {
+      soundEnabled = !soundEnabled;
+      if (soundEnabled) ensureAudio();
+      btnAudio.textContent = soundEnabled ? "Sound: ON" : "Sound: OFF";
+      btnAudio.classList.toggle("audio-on", soundEnabled);
+      if (soundEnabled) playTone(880, 120, "sine", 0.08);
+    });
+
+    function polar(cx, cy, r, deg) {
+      const rad = ((deg - 90) * Math.PI) / 180;
+      return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
+    }
+
+    function drawWheel(friends, wheelIds) {
+      if (!wheelIds.length) {
+        wheelSvg.innerHTML = `<text x="150" y="155" text-anchor="middle" fill="#94a3b8" font-size="14">Round Slices Done</text>`;
+        return;
+      }
+      const n = wheelIds.length;
+      const slice = 360 / n;
+      const cx = 150, cy = 150, r = 144;
+      let html = "";
+      wheelIds.forEach((fid, i) => {
+        const f = friends.find(x => x.id === fid) || { name: fid };
+        const a1 = i * slice, a2 = a1 + slice;
+        const p1 = polar(cx, cy, r, a1), p2 = polar(cx, cy, r, a2);
+        const large = slice > 180 ? 1 : 0;
+        const mid = a1 + slice / 2;
+        const lp = polar(cx, cy, r * 0.65, mid);
+        const label = escapeHtml(f.name.replace(/^Host\s*\/\s*/i, "").slice(0, 10));
+        html += `
+          <path d="M ${cx} ${cy} L ${p1.x} ${p1.y} A ${r} ${r} 0 ${large} 1 ${p2.x} ${p2.y} Z"
+                fill="${SLICE_COLORS[i % SLICE_COLORS.length]}" stroke="#0f172a" stroke-width="2" />
+          <g transform="translate(${lp.x}, ${lp.y}) rotate(${mid})">
+            <text x="0" y="4" text-anchor="middle" fill="#f8fafc" font-size="11.5" font-weight="700">${label}</text>
+          </g>`;
+      });
+      wheelSvg.innerHTML = html;
+    }
+
+    function spinWheelToWinner(friends, wheelIdsBeforeSpin, winnerId, onDone) {
+      const idx = wheelIdsBeforeSpin.indexOf(winnerId);
+      if (idx === -1 || !wheelIdsBeforeSpin.length) { onDone(); return; }
+      const slice = 360 / wheelIdsBeforeSpin.length;
+      const center = idx * slice + slice / 2;
+      const targetMod = (360 - center) % 360;
+      const curMod = ((currentWheelDeg % 360) + 360) % 360;
+      const delta = ((targetMod - curMod) + 360) % 360;
+      const total = currentWheelDeg + 360 * 5 + delta;
+      const startDeg = currentWheelDeg;
+      const startTime = performance.now();
+      const duration = 2200;
+      let lastTick = -1;
+      isSpinning = true;
+
+      function step(now) {
+        const t = Math.min(1, (now - startTime) / duration);
+        const eased = 1 - Math.pow(1 - t, 3);
+        const deg = startDeg + (total - startDeg) * eased;
+        wheelSvg.style.transform = `rotate(${deg}deg)`;
+        const tick = Math.floor(deg / slice);
+        if (tick !== lastTick) {
+          lastTick = tick;
+          playTone(520 + t * 240, 38, "triangle", 0.05);
+        }
+        if (t < 1) {
+          requestAnimationFrame(step);
+        } else {
+          currentWheelDeg = total;
+          isSpinning = false;
+          playTone(660, 110, "sine", 0.09, 0);
+          playTone(990, 180, "sine", 0.1, 95);
+          onDone();
+        }
+      }
+      requestAnimationFrame(step);
+    }
+
+    function bindPhotoFallbacks() {
+      document.querySelectorAll("img.p-avatar[data-initials]").forEach(img => {
+        img.addEventListener("error", () => {
+          const box = document.createElement("div");
+          box.className = "p-avatar";
+          box.textContent = img.dataset.initials || "IPL";
+          img.replaceWith(box);
+        }, { once: true });
+      });
+    }
+
+    function render(state) {
+      const prevWheelIds = latestState?.wheel_friend_ids || [];
+      const prevLastSpun = lastSpunId;
+      latestState = state;
+
+      const friends = state.friends || [];
+      const wheelIds = state.wheel_friend_ids || [];
+      const pickedIds = state.picked_friend_ids_this_round || [];
+      const activeId = state.active_picker_friend_id;
+      const activeFriend = friends.find(f => f.id === activeId);
+      const canPick = canSelectNow(state);
+
+      document.getElementById("title").textContent = state.settings?.name || "IPL 2027 Friends Wheel Draft";
+      document.getElementById("meta").textContent =
+        `Round ${state.round} / ${state.settings?.maxRounds || 3} • Phase: ${state.phase} • Wheel Left: ${wheelIds.length}/${friends.length}`;
+
+      const banner = document.getElementById("selecting-banner");
+      if (state.phase === "PICKING" && activeFriend) {
+        const winnerNum = friends.findIndex(f => f.id === activeFriend.id) + 1;
+        document.getElementById("turn").textContent = `Winner: ${activeFriend.squadName} (${activeFriend.name})`;
+        banner.textContent = `Friend (${winnerNum}) ${activeFriend.name} selecting player...`;
+        banner.classList.remove("hidden");
+      } else if (state.phase === "ROUND_COMPLETE") {
+        document.getElementById("turn").textContent = `Round ${state.round} Complete`;
+        banner.classList.add("hidden");
+      } else if (state.phase === "COMPLETED") {
+        document.getElementById("turn").textContent = "Draft Completed!";
+        banner.classList.add("hidden");
+      } else {
+        document.getElementById("turn").textContent = "Ready to Spin Friends Wheel";
+        banner.classList.add("hidden");
+      }
+
+      const phaseKey = `${state.phase}:${activeId || ""}`;
+      if (phaseKey !== lastAutoPhaseKey) {
+        lastAutoPhaseKey = phaseKey;
+        if (state.phase === "PICKING" && canPick) {
+          setScreen("players", true);
+        } else if (activeScreen === "players" && !canPick) {
+          setScreen("wheel", true);
+        }
+      }
+
+      navPlayers.disabled = !canPick;
+
+      const newlySpun =
+        Boolean(state.last_spun_friend_id) &&
+        state.last_spun_friend_id !== prevLastSpun &&
+        state.phase === "PICKING" &&
+        prevWheelIds.includes(state.last_spun_friend_id);
+
+      if (newlySpun) {
+        setScreen("wheel", true);
+        drawWheel(friends, prevWheelIds);
+        spinWheelToWinner(friends, prevWheelIds, state.last_spun_friend_id, () => {
+          drawWheel(friends, wheelIds);
+          currentWheelDeg = 0;
+          wheelSvg.style.transform = "rotate(0deg)";
+          if (latestState) render(latestState);
+        });
+      } else if (!isSpinning) {
+        drawWheel(friends, wheelIds);
+      }
+
+      document.getElementById("round-pills").innerHTML = friends.map(f => {
+        const done = pickedIds.includes(f.id);
+        return `<span class="pill ${done ? "picked" : ""}">${escapeHtml(f.name)}${done ? " ✓" : ""}</span>`;
+      }).join("");
+
+      const teams = state.ipl_teams || [];
+      document.getElementById("team-tabs").innerHTML = ["ALL", ...teams.map(t => t.code)].map(code =>
+        `<button type="button" class="tab ${selectedTeam === code ? "active" : ""}" data-team="${escapeHtml(code)}">${escapeHtml(code)}</button>`
+      ).join("");
+      document.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => {
+        selectedTeam = b.dataset.team;
+        if (latestState) render(latestState);
+      }));
+
+      const draftedSet = new Set(state.drafted_player_ids || []);
+      document.getElementById("pick-hint").textContent = canPick
+        ? `Picking for: ${activeFriend?.squadName || activeId}`
+        : "Locked";
+
+      const filtered = (state.players || []).filter(p => {
+        if (selectedTeam !== "ALL" && p.iplTeam !== selectedTeam) return false;
+        if (searchQuery && !`${p.name} ${p.role} ${p.iplTeam}`.toLowerCase().includes(searchQuery)) return false;
+        return true;
+      });
+
+      document.getElementById("players").innerHTML = filtered.map(p => {
+        const isDrafted = draftedSet.has(p.id);
+        const initText = initials(p.name);
+        const avatarHtml = p.photo
+          ? `<img class="p-avatar" src="${escapeHtml(p.photo)}" loading="lazy" referrerpolicy="no-referrer" data-initials="${escapeHtml(initText)}" alt="${escapeHtml(p.name)}" />`
+          : `<div class="p-avatar">${escapeHtml(initText)}</div>`;
+        return `
+          <div class="p-card ${isDrafted ? "drafted" : ""}">
+            <div class="p-top">
+              ${avatarHtml}
+              <div>
+                <div class="p-name">${escapeHtml(p.name)}</div>
+                <div class="p-sub">${escapeHtml(p.iplTeam)} • ${escapeHtml(p.role || "PLAYER")}</div>
+              </div>
+            </div>
+            <button type="button" class="success" data-pid="${escapeHtml(p.id)}" ${(!canPick || isDrafted) ? "disabled" : ""}>
+              ${isDrafted ? "Drafted" : "Pick Player"}
+            </button>
+          </div>`;
+      }).join("");
+      bindPhotoFallbacks();
+
+      document.querySelectorAll(".p-card button[data-pid]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const pid = btn.dataset.pid;
+          if (isHost) socket.emit("host_pick_player", { friendId: activeId, playerId: pid });
+          else socket.emit("friend_pick_player", { friendId: myFriendId, playerId: pid });
+        });
+      });
+
+      document.getElementById("rosters").innerHTML = friends.map(f => {
+        const list = state.squad_roster?.[f.id] || [];
+        const isAct = f.id === activeId;
+        return `
+          <div class="roster-item ${isAct ? "active" : ""}">
+            <div class="roster-head"><span>${escapeHtml(f.squadName)} (${escapeHtml(f.name)})</span><span>${list.length}</span></div>
+            <div class="chips">${list.map(x => `<span class="chip">${escapeHtml(x.name)} (${escapeHtml(x.iplTeam)})</span>`).join("") || `<span class="meta">Empty</span>`}</div>
+          </div>`;
+      }).join("");
+
+      document.getElementById("history").innerHTML = (state.history || []).slice(0, 20).map(h =>
+        `<li>R${escapeHtml(h.round)} #${escapeHtml(h.spinNumber)}: <b>${escapeHtml(h.playerName)}</b> (${escapeHtml(h.iplTeam)}) → ${escapeHtml(h.squadName)}</li>`
+      ).join("");
+
+      if (isHost) {
+        btnSpin.disabled = isSpinning || state.phase !== "IDLE" || !wheelIds.length;
+        btnNextRound.disabled = isSpinning || state.phase !== "ROUND_COMPLETE";
+        btnUndo.disabled = isSpinning || !(state.history || []).length;
+        btnReset.disabled = isSpinning;
+      }
+
+      lastSpunId = state.last_spun_friend_id;
+    }
+
+    const socket = io();
+    socket.on("connect", () => console.log("Socket connected:", socket.id));
+    socket.on("connect_error", err => showToast("Socket error: " + (err?.message || "disconnected")));
+    socket.on("state_sync", render);
+    socket.on("draft_error", d => showToast(d?.message || "Draft error"));
+
+    fetch("/api/state").then(r => r.json()).then(render).catch(() => {});
+
+    document.getElementById("search").addEventListener("input", e => {
+      searchQuery = e.target.value.trim().toLowerCase();
+      if (latestState) render(latestState);
+    });
+
+    btnSpin?.addEventListener("click", () => {
+      ensureAudio();
+      if (!socket.connected) { showToast("Socket disconnected. Refresh page."); return; }
+      socket.emit("host_spin_wheel");
+    });
+
+    btnNextRound?.addEventListener("click", () => {
+      currentWheelDeg = 0;
+      wheelSvg.style.transform = "rotate(0deg)";
+      socket.emit("host_next_round");
+    });
+
+    btnUndo?.addEventListener("click", () => socket.emit("host_undo_last_pick"));
+
+    btnReset?.addEventListener("click", () => {
+      if (confirm("Reset draft and reload draft-source.xlsx?")) {
+        lastSpunId = null;
+        currentWheelDeg = 0;
+        wheelSvg.style.transform = "rotate(0deg)";
+        socket.emit("host_reset_excel");
+      }
+    });
+  </script>
+</body>
+</html>
